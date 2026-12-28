@@ -1,0 +1,35 @@
+[package]
+name = "ytm-player-rs"
+version = "0.1.0"
+edition = "2021"
+description = "A low-CPU, low-memory YouTube Music TUI player — Rust port of ytm-player"
+license = "MIT"
+repository = "https://github.com/peternaame-boop/ytm-player"
+
+[[bin]]
+name = "ytm"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+crossterm = "0.28"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = { version = "2.12", features = ["json", "gzip"] }
+sha1 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rand = "0.8"
+unicode-width = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
