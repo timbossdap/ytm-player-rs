@@ -1,103 +1,110 @@
 # ytm-player-rs
 
-there's a story i keep coming back to. a collector had all these paintings, and he hung them under a bright lamp so he could check them every day. looked for scratches, dust, tears. ten years he did this. never once looked at the art itself.
+## Leaving artwork under a light
 
-by the end the color was gone. plain white canvas. the only parts still showing were the ones hidden under the brass plates.
+At one time someone left artworks under a light and checked them both day and night for dirt and damage. Only those under brass covers maintained their lustre. I suggest doing the opposite. Turn off the light and sit still – using minimal resources – and only start when someone requests a song.
 
-leave a thing under a lamp long enough and it stops being what it was.
+## This project
 
-now look at most music apps. always awake, always polling, eating ram just to sit on a screen. i didn't want that from my player. i wanted something that sits in the dark, uses nothing, and wakes up when you actually want music.
+ytm-player-rs is a Rust re-implementation of the popular ytm-player 2.3.0 Python/Textual YouTube Music tool. Identical UI, keys and configuration locations are used – but with significantly reduced resource requirements.
 
-so here's ytm-player-rs. it's a rust port of [ytm-player](https://github.com/ytm-player/ytm-player) 2.3.0, which was written in python with textual. same tui, same keys, same config paths, same cli. i didn't copy it line by line though. it calls youtube music directly instead of using ytmusicapi. it gets streams itself first and only falls back to yt-dlp if it has to. and it runs mpv as a child process over json ipc instead of pulling libmpv into the app.
+## Not a line-for-line re-implementation
 
-## how small is it
+Rather than using `ytmusicapi` to communicate with YouTube Music, this project communicates directly with YouTube Music using Innertube. It also identifies streams itself and only invokes `yt-dlp` as an alternative. Furthermore, `mpv` is used as a sub-process and communicates with the application via JSON, rather than embedding libmpv.
 
-i ran both on the same machine: linux aarch64, release build, 140x40 terminal, no account signed in, mpv 0.42, audio going to null.
+## How lightweight?
 
-| state | process | ram | cpu |
+On a Linux/aarch64 system, with a 140×40 terminal, not signed in and using mpv version 0.42 with audio sent to ‘null’, the application uses:
+
+| State | Process | RAM | CPU |
 | --- | --- | ---: | ---: |
-| sitting on the library | `ytm` | **7.1 MB** | **0.00%** |
-| same screen | python `ytm` 2.3.0 | 155.5 MB | 1.0% |
-| playing a track | `ytm` | 11.8 MB | 0.2% |
-| playing a track | `mpv` child | 87.5 MB | 1.0% |
+| In library | `ytm` | 7.1MB | 0.00% |
+| Same | Python `ytm` 2.3.0 | 155.5MB | 1.0% |
+| Playing | `ytm` | 11.8MB | 0.2% |
+| Playing | `mpv` child | 87.5MB | 1.0% |
 
-that's about 95% less idle ram and i couldn't get idle cpu to read anything above 0.00%. the python app closes right away if you're not signed in, so for its number i used a fake auth.json that let it reach the library screen. that number still counts python, textual and libmpv starting up. i never measured python playback since i didn't have valid credentials to test it with.
+Around 95% less RAM and no detectable CPU is used when not in use. Where I was not signed in I used a dummy `auth.json` file to allow me to open the library. Again, both Python, Textual and libmpv are initialised. I was unable to test Python music playing without being signed in. As mentioned, these are ad-hoc tests and your network and terminal dimensions will affect the results.
 
-these are single runs. not a benchmark. network and terminal size will move the numbers.
+When you first play something mpv is initialised. The UI refreshes when changes occur (not at 60Hz) and mpv position information is updated four times a second.
 
-mpv only starts the first time you play something. the ui redraws when something happens instead of running at a fixed frame rate, and mpv position updates are cut to 4 times a second.
+## Build and use
 
-## building it
+To build and use you require:
 
-you need:
-
-- rust (edition 2021)
-- mpv on your path
-- linux (the ipc code uses unix sockets)
-- optional: yt-dlp for tracks that won't give a stream without a signed in session
+- Rust (edition 2021)
+- mpv (on your PATH)
+- Linux (Unix sockets are used).
+- [Optional] `yt-dlp` to play tracks which won’t play unless you are signed in.
 
 ```sh
 cargo build --release
-./target/release/ytm
 ```
 
-running `cargo test` will check the queue, key sequences, lrc parsing, title cleanup, stream quality picking, seek parsing, settings, session save/load, api parsing and some helpers.
+Then run: `./target/release/ytm`
 
-## signing in
+Testing covers queue, key actions, LRC, titles, stream quality, seeking, settings, session and API processing plus some supporting functions.
 
-```sh
-ytm setup
-```
+## Signing in
 
-it can read cookies from firefox/zen, a netscape cookies.txt file, or a raw cookie header you paste in.
+Run: `ytm setup`
 
-one thing that bit me: google rotates youtube cookies every so often. an old auth.json looks fine but youtube treats it as signed out. playlists just don't load, and then playback says it needs a signed in session. so the app checks if your browser cookie db is newer than auth.json. if it is, it pulls fresh cookies, saves them, and retries the request. the stream resolver shares the same cookies now too. no more restarting setup every two weeks.
+Cookies can be imported from Firefox or Zen and/or a Netscape `cookies.txt` file, or a raw Cookie header can be provided.
 
-## what works
+As noted earlier, Google periodically reissues YouTube cookies. Whilst an older `auth.json` may appear okay, YouTube regards it as an unsigned session. The application therefore compares the date of your browser’s cookie database with that of `auth.json` and, if the former is more recent, fetches new cookies and re-attempts. This ensures that playlists and music continue to play without prompting you to re-sign in every two weeks.
 
-- library, search (songs, albums, artists, playlists, videos), browse, queue, liked songs, recently played, recap and help
-- playlist sidebar, lyrics sidebar, album art, mouse clicks
-- progress, volume, repeat and shuffle
-- the old keys and multi key combos like `g s`, `g L`, `g R`, plus counts like `15 J`
-- keymap overrides in `~/.config/ytm-player/keymap.toml`
-- playback through mpv json ipc: shuffle, repeat, autoplay/radio refill, next/prev, seek, volume/mute, resume last session, prefetch for upcoming tracks
-- lyrics from lrclib, synced lines and manual scroll
-- album art download and half block drawing
-- offline cache using range chunks (googlevideo throttles one long request but serves ranges fine), lru cleanup, play from cache, `ytm cache status` and `ytm cache clear`
-- sqlite play history, search history with counts, stats and resume position
-- yearly recap with `g R` or `ytm recap [--json]`. only fetched when you ask, no polling
-- cli and ipc: `play`, `pause`, `next`, `prev`, `seek`, `now`, `status`, `queue`, `queue add`, `queue clear`, `like`, `dislike`, `unlike`, `play-index`, plus `search`, `recap`, `history`, `stats`, `cache`, `config`, `report`/`doctor` and `setup`. json output and the old success/error wording are kept
+## What’s available
 
-## history sync
+Library, Search (songs, albums, artists, playlists and videos), Browse, Queue, Liked Songs, Recently Played and Yearly Recap, Help, and both playlist and lyrics sidebars. Plus album artwork and controls (play, volume, repeat and shuffle) – and mouse support.
 
-local `history.db` is always written. sending plays to your account is off by default. turn it on with:
+### Keys
 
-```toml
-[playback]
-sync_history_to_ytmusic = true
-```
+Original keys, combined keys (for example `g s`, `g L` and `g R`) and user-defined keys in `~/.config/ytm-player/keymap.toml`.
 
-then the app sends each play using the same `videostatsPlaybackUrl` and `videostatsWatchtimeUrl` calls the official player uses. plays show up in your account history, recommendations and recap. reports stop when you pause or the track ends, and nothing gets sent while idle. one worker thread sleeps between reports so it doesn't add idle cpu or ram. short plays under youtube's listening cutoff get ignored by the server anyway.
+### Music
 
-## what i didn't port
+MPV JSON communication, shuffle and repeat, auto/refill radio, next/previous and seek. Also volume/mute, session resumption and pre-loading of subsequent tracks.
 
-some things i just left out. where a command exists it says so instead of pretending:
+### Lyrics
 
-- mpris and media keys, discord rich presence, last.fm scrobbling
-- spotify playlist import (`ytm import` says it's not ported)
-- lyrics transliteration, chart region picker
-- chromium cookie import. use firefox/zen, netscape file or paste the header
-- windows and macos. unix sockets and unix process handling are baked in
+LRCLIB and manual scrolling.
 
-other stuff that can go wrong:
+### Album Art
 
-- youtube sometimes says "sign in to confirm you're not a bot", even if you are signed in. the resolver tries another client (visionos) first since it usually gives plain streams, then falls back to yt-dlp if installed. age restricted tracks still need a real signed in session
-- without sign in, youtube often only gives back the seed track for radio/autoplay. the ui says "radio returned no additional tracks" instead of making up a queue. sign in if you want radio to work right
-- mouse handling is there but i didn't test it much
+Download and half-cell rendering in the terminal.
 
-## config and files
+### Offline
 
-it uses the same paths as the python app, so existing files carry over:
+Range-based downloading (googlevideo does slow a lengthy request but provides good range support), LRU management and playing from downloaded material. Plus information and clearing of ytm’s offline material.
+
+### History
+
+SQLite stored history of music played and searched (with counts etc.) plus resumption information. Optional (see below) synchronisation of this information with your YouTube Music account – which then displays it in both your history and suggested music, as well as in your Yearly Recap. By default this is disabled. A background process makes periodic reports so that neither CPU nor RAM are affected when the application is not in use.
+
+### Yearly Recap
+
+Either using key `g R` or the `ytm recap [--json]` command. Only loaded upon request – no automatic polling.
+
+### CLI and IPC
+
+Play, pause, next and previous; seek; now; status; queue (and add/clear); like/dislike/unlike; play-index and search. Plus recap, history, stats, cache and configuration. Both original success and error messages are retained.
+
+## What has been omitted
+
+Intentionally, where functionality is not present the application informs you rather than making up information. For example:
+
+- MPRIS and media keys, and integration with Discord and Last.fm.
+- Importing from Spotify – `ytm import` indicates that this is not ported.
+- Lyric translation and chart region selection.
+- Chromium cookie import – use Firefox/Zen, Netscape file or raw header instead.
+- Windows and macOS – Unix sockets and processes are implemented.
+
+As mentioned, YouTube occasionally returns a "Sign in to confirm you're not a bot" response even where you are signed in. A second client (VISIONOS) is then used to re-attempt and typically obtains standard streams. Should `yt-dlp` be installed, it is used as a final option. Again, age-restricted tracks require you to be signed in to play them.
+
+Often, anonymous access to YouTube returns just the initial ‘seed’ track for radio and auto-play. The UI then displays "Radio returned no additional tracks" – rather than falsely indicating that there is a track list. To play radio, sign in. Mouse support is present but was not extensively tested.
+
+## Files and settings
+
+The same files as for the Python version are used so existing data continues to function:
 
 - `~/.config/ytm-player/config.toml`
 - `~/.config/ytm-player/auth.json`
@@ -105,24 +112,36 @@ it uses the same paths as the python app, so existing files carry over:
 - `~/.config/ytm-player/theme.toml`
 - `~/.config/ytm-player/session.json`
 - `~/.config/ytm-player/history.db`
-- `$XDG_CACHE_HOME/ytm-player/` for audio cache and `cache.db`
-- `$XDG_RUNTIME_DIR/ytm-player.sock` for tui ipc
+- `$XDG_CACHE_HOME/ytm-player/` for audio and `cache.db`
+- `$XDG_RUNTIME_DIR/ytm-player.sock` for TUI communications.
 
-`XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are respected. six themes come built in and `theme.toml` can override them. if you want your terminal's own colors and ansi palette set `ui.theme = "terminal"`. `C-p` cycles the presets.
+Both `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` are recognised. Six built-in themes are available and can be overridden using `theme.toml`. Set `ui.theme = "terminal"` to use your own terminal colours and ANSI colour scheme. Press `C-p` to switch between preset themes.
 
-## how it's laid out
+## Reporting music plays
 
-- `main.rs`: clap cli, tui startup, terminal guard and panic hook, setup
-- `app.rs`: state machine, event loop, pages, playback orchestration, ipc
-- `ui.rs`: ratatui drawing and click areas
-- `api.rs`: innertube client and response parsing
-- `stream.rs`: native stream lookup (android_vr, then visionos if bot checked), quality pick, yt-dlp fallback
-- `history_sync.rs`: optional playback reporting
-- `mpv.rs`: mpv child process and json ipc reader
-- `queue.rs`, `store.rs`, `lyrics.rs`, `art.rs`, `auth.rs`, `ipc.rs`, `config.rs`, `keymap.rs`, `model.rs`, `util.rs`
+Local machine `history.db` is always saved. Reporting to your account is optional – set:
 
-no async runtime. network, lyrics, art and downloads run on normal threads and send results back over one mpsc channel. the ui thread polls crossterm and that channel. keeps the dependency list and idle memory small.
+```toml
+[playback]
+sync_history_to_ytmusic = true
+```
 
-## license
+With this enabled, the application reports each music play using identical calls to YouTube’s `videostatsPlaybackUrl` and `videostatsWatchtimeUrl` as are used by the official YouTube Music player. No reports are sent when the application is paused or has finished. Plays which occur before YouTube’s minimum play duration threshold are also ignored by the YouTube server regardless.
 
-mit, same as upstream. see [LICENSE](LICENSE).
+## Structure
+
+- `main.rs` Initialises the command line interface (CLI) and UI. Also provides terminal protection and panic handling. And initialises setup.
+- `app.rs` Manages the application state, and processes events. Pages and music processing are also handled here.
+- `ui.rs` Renders and defines mouse regions for the UI.
+- `api.rs` Communicates with and parses responses from YouTube Music (using Innertube).
+- `stream.rs` Locates streams (first `ANDROID_VR` then `VISIONOS` if bot-checked), selects stream quality and provides a fallback to `yt-dlp`.
+- `history_sync.rs` Provides optional music reporting.
+- `mpv.rs` Manages the `mpv` sub-process and reads JSON communications from it.
+
+Other modules include: `queue.rs`, `store.rs`, `lyrics.rs`, `art.rs`, `auth.rs`, `ipc.rs`, `config.rs`, `keymap.rs` and `model.rs`, plus `util.rs`.
+
+No asynchronous framework is used. Networking, lyrics, artwork and downloads operate on standard threads and return information via a single `mpsc` communications channel. The UI thread checks both crossterm and this channel. As a result, the list of dependencies remains limited and the resource usage is minimised.
+
+## License
+
+MIT – same as original. See [LICENSE](LICENSE).
